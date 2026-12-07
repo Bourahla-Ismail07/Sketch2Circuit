@@ -5,7 +5,7 @@ import pytest
 from config import TEST_IMAGE_PATH, MAX_SIDE
 from s2c.preprocess import (
     estimate_skew, deskew, to_gray, binarize, find_symbols,
-    split_wires, crop_symbol, load_image, preprocess,
+    split_wires, crop_symbol, merge_boxes, load_image, preprocess,
 )
 
 def create_canvas():
@@ -137,6 +137,12 @@ def test_preprocess_writes_debug_images(tmp_path):
     for name in ("binary.png", "wire_mask.png", "overlay.png"):
         assert (tmp_path / "dbg" / name).exists()
 
+def test_merge_boxes_unions_touching_and_keeps_far_apart():
+    merged = merge_boxes([(0, 0, 10, 10), (12, 0, 10, 10), (100, 100, 10, 10)], gap=5)
+    assert sorted(merged) == [(0, 0, 22, 10), (100, 100, 10, 10)]
+
+def test_merge_boxes_chains_three_fragments():
+    assert merge_boxes([(0, 0, 10, 10), (12, 0, 10, 10), (24, 0, 10, 10)], gap=5) == [(0, 0, 34, 10)]
 
 @pytest.mark.skipif(not TEST_IMAGE_PATH.exists(),
                     reason=f"Test image not found: {TEST_IMAGE_PATH}")
