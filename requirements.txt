@@ -1,0 +1,16 @@
+numpy>=1.26
+opencv-python>=4.9
+scikit-image>=0.22
+scipy>=1.11
+scikit-learn>=1.4
+pandas>=2.1
+networkx>=3.2
+torch>=2.2
+torchvision>=0.17
+onnxruntime>=1.17
+optuna>=3.5
+pydantic>=2.6
+ollama>=0.2
+PySpice>=1.5
+streamlit>=1.32
+pytest>=8.0
