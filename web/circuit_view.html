@@ -1,0 +1,953 @@
+<title>Circuit viewer</title>
+<meta name="claude:search" content="Animated circuit diagram with voltage-coloured wires and moving current dots, node voltage chips, a plain-language explanation of how the circuit works, and a table of volts, current and power per part. Also called circuit simulator output, SPICE result viewer.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Space+Grotesk:wght@500;700&display=swap">
+<style>
+:root {
+  --bg: #0a0e16;
+  --panel: #111826;
+  --panel-2: #172033;
+  --line: #26324b;
+  --ink: #e9eefb;
+  --mute: #8b9bb8;
+  --spark: #ffd45e;
+  --good: #35e0a1;
+  --bad: #ff5d73;
+  --font-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 15px;
+  line-height: 1.5;
+  padding-block: 14px 28px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+h2 { font-family: var(--font-display); margin: 0; text-wrap: balance; }
+button { font: inherit; color: inherit; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--spark); outline-offset: 2px; }
+.mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+
+.page { max-width: 1040px; margin: 0 auto; display: grid; gap: 14px; }
+.stage { position: relative; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; aspect-ratio: 16 / 10; }
+@media (max-width: 600px) { .stage { aspect-ratio: 4 / 3; } }
+#stage { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.overlay { position: absolute; left: 12px; right: 12px; top: 10px; display: flex; justify-content: space-between; align-items: center; gap: 12px; pointer-events: none; }
+.legend { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--mute); width: min(230px, 55%); }
+.ramp { flex: 1; height: 8px; border-radius: 999px; background: linear-gradient(90deg, #2f6bff, #a24bff, #ff4f6a); }
+.chip-btn { pointer-events: auto; border: 1px solid var(--line); background: var(--panel-2); border-radius: 999px; padding: 3px 11px; font-size: 12px; }
+.chip-btn:hover { border-color: var(--mute); }
+.nodes { display: flex; flex-wrap: wrap; gap: 8px; }
+.node-chip { font-family: var(--font-mono); font-size: 12px; padding: 3px 9px; border-radius: 999px; background: var(--panel); border: 1px solid var(--line); display: inline-flex; gap: 6px; align-items: center; }
+.node-chip i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px; min-width: 0; }
+.eyebrow { font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--mute); }
+.card h2 { font-size: 21px; margin: 2px 0 8px; }
+.explain { margin: 0 0 10px; max-width: 70ch; }
+.badges { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.badge { font-size: 12px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--mute); }
+.badge.ok { color: var(--good); border-color: var(--good); }
+.badge.bad { color: var(--bad); border-color: var(--bad); }
+.notes { margin: 8px 0 0; padding-left: 18px; color: var(--mute); font-size: 13px; }
+.notes li + li { margin-top: 3px; }
+.banner { border: 1px solid var(--bad); background: rgba(255, 93, 115, 0.1); color: var(--ink); border-radius: 12px; padding: 12px 14px; }
+.banner b { color: var(--bad); }
+.banner ul { margin: 6px 0 0; padding-left: 18px; }
+
+.table-scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th { text-align: left; font-weight: 500; color: var(--mute); padding: 4px 8px 8px 0; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; }
+td { padding: 7px 8px 7px 0; border-top: 1px solid var(--line); white-space: nowrap; }
+td.r, th.r { text-align: right; }
+tr.hot td { color: var(--bad); }
+
+.grid-line { stroke: var(--line); stroke-width: 1; opacity: 0.45; }
+.wire { fill: none; stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; transition: stroke 0.15s; }
+.wire-glow { fill: none; stroke-width: 16; stroke-linecap: round; stroke-linejoin: round; opacity: 0.22; }
+.flow { fill: none; stroke-linecap: round; stroke-linejoin: round; stroke: var(--spark); }
+.sy { fill: none; stroke: #dfe7fa; stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; }
+.halo { stroke: none; }
+.sy.fill { fill: #dfe7fa; }
+.sy.thin { stroke-width: 2.2; }
+.lbl-name { font-family: var(--font-mono); font-weight: 600; font-size: 14px; fill: var(--ink); }
+.lbl-val { font-family: var(--font-mono); font-size: 12px; fill: var(--mute); }
+.badge-bg { fill: var(--panel-2); stroke: var(--line); }
+.badge-tx { font-family: var(--font-mono); font-size: 12px; fill: var(--ink); text-anchor: middle; dominant-baseline: central; }
+.burn { animation: flicker 0.18s steps(2) infinite; }
+@keyframes flicker { 50% { opacity: 0.35; } }
+.part:hover .sy { stroke: var(--spark); }
+@media (prefers-reduced-motion: reduce) { .burn { animation: none; } }
+</style>
+
+<main class="page">
+  <section>
+    <div class="stage">
+      <svg id="stage" role="img" aria-label="Animated circuit diagram" preserveAspectRatio="xMidYMid meet"></svg>
+      <div class="overlay">
+        <div class="legend"><span class="mono">0 V</span><span class="ramp"></span><span class="mono" id="vmaxLbl">9 V</span></div>
+        <button class="chip-btn" id="flowDir" type="button" aria-pressed="false">Conventional current</button>
+      </div>
+    </div>
+    <div class="nodes" id="nodeChips" aria-label="Node voltages" style="margin-top: 10px"></div>
+  </section>
+
+  <section class="banner" id="banner" hidden></section>
+
+  <section class="card" id="explainCard">
+    <div class="eyebrow">How it works</div>
+    <h2 id="exTitle">The circuit</h2>
+    <p class="explain" id="exText"></p>
+    <ul class="notes" id="exNotes"></ul>
+    <div class="badges" id="exBadges"></div>
+  </section>
+
+  <section class="card">
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th>Part</th><th class="r">Volts</th><th class="r">Current</th><th class="r">Power</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<script>
+const INJECTED = /*__DATA__*/null;
+(() => {
+  'use strict';
+  const $ = (s) => document.querySelector(s);
+  const NS = 'http://www.w3.org/2000/svg';
+  const HALF = 42;
+  const GMIN = 1e-12;
+  const VT = 0.025852;
+  const DIODE = { diode: { IS: 1e-14, N: 1.0 }, led: { IS: 1e-18, N: 1.8 } };
+  const REDUCED = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function el(tag, attrs, parent) {
+    const e = document.createElementNS(NS, tag);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+
+  /* ---------- numbers ---------- */
+  function fmt(v, unit, sig) {
+    if (!isFinite(v)) return '-';
+    const a = Math.abs(v);
+    if (a < 1e-12) return '0 ' + unit;
+    const scales = [[1e9, 'G'], [1e6, 'M'], [1e3, 'k'], [1, ''], [1e-3, 'm'], [1e-6, '\u00b5'], [1e-9, 'n']];
+    let pick = scales[scales.length - 1];
+    for (const s of scales) if (a >= s[0] * 0.9995) { pick = s; break; }
+    const n = Number((v / pick[0]).toPrecision(sig || 3));
+    return n + ' ' + pick[1] + unit;
+  }
+  const SUFFIX = { t: 1e12, g: 1e9, meg: 1e6, k: 1e3, m: 1e-3, u: 1e-6, '\u00b5': 1e-6, n: 1e-9, p: 1e-12, f: 1e-15 };
+  const VALUE_RE = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)\s*(meg|[tgkmunpf\u00b5])?\s*(?:v|a|f|h|ohms?|\u03a9|hz)?$/;
+  function parseValue(text) {
+    const m = VALUE_RE.exec(String(text).trim().toLowerCase());
+    if (!m) throw new Error('Cannot read the value "' + text + '"');
+    return parseFloat(m[1]) * (m[2] ? SUFFIX[m[2]] : 1);
+  }
+
+  const PREFIX = { battery: 'V', resistor: 'R', capacitor: 'C', inductor: 'L', diode: 'D', led: 'D' };
+  const DEFAULTS = { battery: 9, resistor: 1000, capacitor: 1e-6, inductor: 1e-3, diode: 0, led: 0 };
+
+  function finishComps(list) {
+    const counters = {};
+    return list.map((c) => {
+      const p = PREFIX[c.type];
+      counters[p] = (counters[p] || 0) + 1;
+      return {
+        name: c.name || (p + counters[p]),
+        type: c.type,
+        nodes: c.nodes.slice(),
+        value: c.value == null ? DEFAULTS[c.type] : c.value,
+        adjust: !!c.adjust,
+        range: c.range || [10, 1e6]
+      };
+    });
+  }
+
+  /* ---------- DC solver (modified nodal analysis, equation 6, Newton for diodes) ---------- */
+  function pnjlim(vnew, vold, vt, vcrit) {
+    if (vnew > vcrit && Math.abs(vnew - vold) > 2 * vt) {
+      if (vold > 0) {
+        const arg = 1 + (vnew - vold) / vt;
+        vnew = arg > 0 ? vold + vt * Math.log(arg) : vcrit;
+      } else {
+        vnew = vt * Math.log(vnew / vt);
+      }
+    }
+    return vnew;
+  }
+
+  function gauss(A, b) {
+    const n = b.length;
+    for (let i = 0; i < n; i++) {
+      let p = i;
+      for (let r = i + 1; r < n; r++) if (Math.abs(A[r][i]) > Math.abs(A[p][i])) p = r;
+      if (Math.abs(A[p][i]) < 1e-18) return null;
+      if (p !== i) { [A[p], A[i]] = [A[i], A[p]]; [b[p], b[i]] = [b[i], b[p]]; }
+      for (let r = i + 1; r < n; r++) {
+        const f = A[r][i] / A[i][i];
+        if (f === 0) continue;
+        for (let c = i; c < n; c++) A[r][c] -= f * A[i][c];
+        b[r] -= f * b[i];
+      }
+    }
+    const x = new Array(n).fill(0);
+    for (let i = n - 1; i >= 0; i--) {
+      let s = b[i];
+      for (let c = i + 1; c < n; c++) s -= A[i][c] * x[c];
+      x[i] = s / A[i][i];
+    }
+    return x;
+  }
+
+  function solve(comps) {
+    if (!comps.some((c) => c.nodes.includes(0))) return { ok: false, error: 'No ground: no part touches node 0.' };
+    const ids = [...new Set(comps.flatMap((c) => c.nodes))].filter((n) => n !== 0).sort((a, b) => a - b);
+    const idx = new Map(ids.map((n, i) => [n, i]));
+    const n = ids.length;
+    const branches = comps.filter((c) => c.type === 'battery' || c.type === 'inductor');
+    const bIndex = new Map(branches.map((c, k) => [c, n + k]));
+    const size = n + branches.length;
+    const diodes = comps.filter((c) => c.type === 'diode' || c.type === 'led');
+    const vdOld = new Map(diodes.map((d) => [d, 0.5]));
+    const ix = (node) => (node === 0 ? -1 : idx.get(node));
+    let x = new Array(size).fill(0);
+    let converged = diodes.length === 0;
+    const iters = diodes.length ? 400 : 1;
+
+    for (let it = 0; it < iters; it++) {
+      const A = Array.from({ length: size }, () => new Array(size).fill(0));
+      const b = new Array(size).fill(0);
+      const addG = (p, q, g) => {
+        if (p >= 0) A[p][p] += g;
+        if (q >= 0) A[q][q] += g;
+        if (p >= 0 && q >= 0) { A[p][q] -= g; A[q][p] -= g; }
+      };
+      for (let i = 0; i < n; i++) A[i][i] += GMIN;
+      const vdNow = new Map();
+      for (const c of comps) {
+        const p = ix(c.nodes[0]), q = ix(c.nodes[1]);
+        if (c.type === 'resistor') addG(p, q, 1 / Math.max(c.value, 1e-9));
+        else if (c.type === 'battery' || c.type === 'inductor') {
+          const j = bIndex.get(c);
+          const volts = c.type === 'battery' ? c.value : 0;
+          if (p >= 0) { A[p][j] += 1; A[j][p] += 1; }
+          if (q >= 0) { A[q][j] -= 1; A[j][q] -= 1; }
+          b[j] = volts;
+        } else if (c.type === 'diode' || c.type === 'led') {
+          const { IS, N } = DIODE[c.type];
+          const vt = N * VT;
+          const vcrit = vt * Math.log(vt / (Math.SQRT2 * IS));
+          const va = p >= 0 ? x[p] : 0, vb = q >= 0 ? x[q] : 0;
+          const vd = pnjlim(va - vb, vdOld.get(c), vt, vcrit);
+          vdNow.set(c, vd);
+          const e = Math.exp(Math.min(vd / vt, 80));
+          const g = (IS / vt) * e + GMIN;
+          const ieq = IS * (e - 1) - g * vd;
+          addG(p, q, g);
+          if (p >= 0) b[p] -= ieq;
+          if (q >= 0) b[q] += ieq;
+        }
+      }
+      const nx = gauss(A, b);
+      if (!nx) return { ok: false, error: 'The circuit equations are singular. Check for a floating part or a shorted source.' };
+      let delta = 0;
+      for (let i = 0; i < size; i++) delta = Math.max(delta, Math.abs(nx[i] - x[i]) / (1e-6 * Math.abs(nx[i]) + 1e-9));
+      let junction = 0;
+      for (const [d, v] of vdNow) {
+        const pa = ix(d.nodes[0]), pb = ix(d.nodes[1]);
+        const actual = (pa >= 0 ? nx[pa] : 0) - (pb >= 0 ? nx[pb] : 0);
+        junction = Math.max(junction, Math.abs(actual - v));
+      }
+      x = nx;
+      for (const [d, v] of vdNow) vdOld.set(d, v);
+      if (diodes.length && it > 0 && delta < 1 && junction < 1e-7) { converged = true; break; }
+    }
+
+    const V = new Map([[0, 0]]);
+    ids.forEach((id, i) => V.set(id, x[i]));
+    const out = { ok: true, converged, V, I: new Map(), P: new Map(), dv: new Map(), warnings: [] };
+    for (const c of comps) {
+      const va = V.get(c.nodes[0]), vb = V.get(c.nodes[1]);
+      const dv = va - vb;
+      let cur = 0;
+      if (c.type === 'resistor') cur = dv / Math.max(c.value, 1e-9);
+      else if (c.type === 'battery' || c.type === 'inductor') cur = x[bIndex.get(c)];
+      else if (c.type === 'diode' || c.type === 'led') {
+        const { IS, N } = DIODE[c.type];
+        cur = IS * (Math.exp(Math.min(dv / (N * VT), 80)) - 1);
+      }
+      out.dv.set(c.name, dv);
+      out.I.set(c.name, cur);
+      out.P.set(c.name, dv * cur);
+    }
+    const counts = new Map();
+    comps.forEach((c) => c.nodes.forEach((nd) => counts.set(nd, (counts.get(nd) || 0) + 1)));
+    for (const [nd, k] of counts) if (nd !== 0 && k === 1) out.warnings.push('Node ' + nd + ' has only one part attached.');
+    for (const c of comps) if (c.type === 'battery' && c.nodes[0] === c.nodes[1]) out.warnings.push(c.name + ' is shorted.');
+    return out;
+  }
+
+  /* ---------- geometry helpers ---------- */
+  function polyLen(pts) { let s = 0; for (let i = 1; i < pts.length; i++) s += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); return s; }
+  function pathD(pts) { return pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' '); }
+  function subPoly(pts, s0, s1) {
+    const out = [];
+    let acc = 0;
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i];
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const lo = acc, hi = acc + len;
+      if (hi > s0 && lo < s1 && len > 0) {
+        const t0 = Math.max(0, (s0 - lo) / len), t1 = Math.min(1, (s1 - lo) / len);
+        const p0 = [a[0] + (b[0] - a[0]) * t0, a[1] + (b[1] - a[1]) * t0];
+        const p1 = [a[0] + (b[0] - a[0]) * t1, a[1] + (b[1] - a[1]) * t1];
+        if (!out.length) out.push(p0);
+        out.push(p1);
+      }
+      acc = hi;
+    }
+    return out;
+  }
+  function nearestOnPoly(pts, p) {
+    if (pts.length === 1) return { s: 0, pt: pts[0] };
+    let best = { d: Infinity, s: 0, pt: pts[0] };
+    let acc = 0;
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i];
+      const dx = b[0] - a[0], dy = b[1] - a[1];
+      const len = Math.hypot(dx, dy);
+      const t = len ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (len * len))) : 0;
+      const q = [a[0] + dx * t, a[1] + dy * t];
+      const d = Math.hypot(p[0] - q[0], p[1] - q[1]);
+      if (d < best.d) best = { d, s: acc + len * t, pt: q };
+      acc += len;
+    }
+    return best;
+  }
+  function rot(angleDeg, x, y) {
+    const a = angleDeg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+    return [x * c - y * s, x * s + y * c];
+  }
+  function termPoints(sym) {
+    const a = rot(sym.angle, -HALF, 0), b = rot(sym.angle, HALF, 0);
+    return [[sym.x + a[0], sym.y + a[1]], [sym.x + b[0], sym.y + b[1]]];
+  }
+
+  /* ---------- layouts ---------- */
+  function loopOrder(comps) {
+    const deg = new Map();
+    for (const c of comps) {
+      if (c.nodes[0] === c.nodes[1]) return null;
+      c.nodes.forEach((nd) => deg.set(nd, (deg.get(nd) || 0) + 1));
+    }
+    if ([...deg.values()].some((d) => d !== 2)) return null;
+    const start = deg.has(0) ? 0 : comps[0].nodes[0];
+    const used = new Set();
+    const seq = [];
+    let cur = start;
+    for (;;) {
+      const c = comps.find((k) => !used.has(k) && k.nodes.includes(cur));
+      if (!c) break;
+      used.add(c);
+      const to = c.nodes[0] === cur ? c.nodes[1] : c.nodes[0];
+      seq.push({ comp: c, from: cur, to });
+      cur = to;
+      if (cur === start) break;
+    }
+    return seq.length === comps.length && cur === start ? seq : null;
+  }
+
+  function layoutLoop(comps) {
+    const seq = loopOrder(comps);
+    if (!seq) return null;
+    const m = seq.length;
+    const w = Math.min(760, Math.max(520, 170 * m)), h = 300;
+    const P = 2 * (w + h);
+    const corners = [0, w, w + h, 2 * w + h];
+    const at = (s) => {
+      s = ((s % P) + P) % P;
+      if (s < w) return { x: s, y: 0, nx: 0, ny: -1, ang: 0 };
+      if (s < w + h) return { x: w, y: s - w, nx: 1, ny: 0, ang: 90 };
+      if (s < 2 * w + h) return { x: w - (s - w - h), y: h, nx: 0, ny: 1, ang: 180 };
+      return { x: 0, y: h - (s - 2 * w - h), nx: -1, ny: 0, ang: 270 };
+    };
+    const cornerDist = (s) => Math.min(...corners.map((c) => { const d = Math.abs((((s - c) % P) + P) % P); return Math.min(d, P - d); }));
+    const L = P / m, half = HALF + 8;
+    let best = { o: 0, score: -1 };
+    for (let o = 0; o < L; o += 3) {
+      let sc = Infinity;
+      for (let k = 0; k < m; k++) sc = Math.min(sc, cornerDist(o + (k + 0.5) * L));
+      if (sc > best.score) best = { o, score: sc };
+    }
+    const o = best.o;
+    const xy = (s) => { const q = at(s); return [q.x, q.y]; };
+    const between = (a, b) => {
+      const pts = [xy(a)];
+      for (let j = Math.floor(a / P); j <= Math.floor(b / P); j++) {
+        for (const c of corners) { const cc = c + j * P; if (cc > a + 1e-6 && cc < b - 1e-6) pts.push(xy(cc)); }
+      }
+      pts.push(xy(b));
+      return pts;
+    };
+    const lay = { kind: 'loop', rails: {}, leads: [], symbols: [], ground: null, badges: {} };
+    seq.forEach((e, k) => {
+      const s0 = o + k * L, mid = s0 + L / 2, s1 = s0 + L;
+      const q = at(mid);
+      const fwd = e.comp.nodes[0] === e.from;
+      const sym = { comp: e.comp, x: q.x, y: q.y, angle: q.ang + (fwd ? 0 : 180),
+        lx: q.x + q.nx * 46, ly: q.y + q.ny * 46, anchor: q.nx > 0 ? 'start' : q.nx < 0 ? 'end' : 'middle', dyBase: q.ny > 0 ? 14 : q.ny < 0 ? -26 : -6 };
+      lay.symbols.push(sym);
+      const l1 = between(s0, mid - half), l2 = between(mid + half, s1);
+      if (fwd) {
+        lay.leads.push({ comp: e.comp, term: 0, node: e.from, pts: l1 });
+        lay.leads.push({ comp: e.comp, term: 1, node: e.to, pts: l2.slice().reverse() });
+      } else {
+        lay.leads.push({ comp: e.comp, term: 0, node: e.to, pts: l2.slice().reverse() });
+        lay.leads.push({ comp: e.comp, term: 1, node: e.from, pts: l1 });
+      }
+      lay.rails[e.from] = [xy(s0)];
+      const qs = at(s0);
+      lay.badges[e.from] = [qs.x + qs.nx * 24, qs.y + qs.ny * 24];
+      if (e.from === 0) lay.ground = { x: qs.x, y: qs.y, angle: Math.atan2(qs.ny, qs.nx) * 180 / Math.PI - 90 };
+    });
+    return lay;
+  }
+
+  function layoutLadder(comps) {
+    if (!comps.some((c) => c.nodes.includes(0))) return null;
+    const series = [], shunts = new Map();
+    for (const c of comps) {
+      const [a, b] = c.nodes;
+      if (a === b) return null;
+      if (a === 0 || b === 0) {
+        const n = a === 0 ? b : a;
+        if (!shunts.has(n)) shunts.set(n, []);
+        shunts.get(n).push(c);
+      } else series.push(c);
+    }
+    const nodes = [...new Set(comps.flatMap((c) => c.nodes))].filter((n) => n !== 0).sort((a, b) => a - b);
+    const adj = new Map(nodes.map((n) => [n, []]));
+    for (const c of series) { adj.get(c.nodes[0]).push({ c, to: c.nodes[1] }); adj.get(c.nodes[1]).push({ c, to: c.nodes[0] }); }
+    if ([...adj.values()].some((l) => l.length > 2)) return null;
+    const seen = new Set();
+    const paths = [];
+    const starts = nodes.filter((n) => adj.get(n).length <= 1).concat(nodes);
+    for (const s of starts) {
+      if (seen.has(s)) continue;
+      const path = [{ node: s, via: null }];
+      seen.add(s);
+      let cur = s;
+      for (;;) {
+        const step = adj.get(cur).find((e) => !seen.has(e.to));
+        if (!step) break;
+        seen.add(step.to);
+        path.push({ node: step.to, via: step.c });
+        cur = step.to;
+      }
+      paths.push(path);
+    }
+    if (paths.reduce((k, p) => k + p.length - 1, 0) !== series.length) return null;
+
+    const SLOT = 170, GAP = 230, yTop = 130, yBot = 420;
+    const lay = { kind: 'ladder', rails: {}, leads: [], symbols: [], ground: null, badges: {} };
+    const bottomTaps = [];
+    let x = 70;
+    const place = (c, cx, cy, angle) => {
+      const sym = { comp: c, x: cx, y: cy, angle };
+      if (Math.abs(Math.sin(angle * Math.PI / 180)) > 0.5) { sym.lx = cx + 36; sym.ly = cy - 8; sym.anchor = 'start'; sym.dyBase = -6; }
+      else { sym.lx = cx; sym.ly = cy - 38; sym.anchor = 'middle'; sym.dyBase = -14; }
+      lay.symbols.push(sym);
+      return sym;
+    };
+    for (const path of paths) {
+      const railOf = new Map();
+      path.forEach((st, i) => {
+        const k = Math.max(1, (shunts.get(st.node) || []).length);
+        const xs = x, xe = x + (k - 1) * SLOT;
+        railOf.set(st.node, { xs, xe });
+        lay.rails[st.node] = xs === xe ? [[xs, yTop]] : [[xs, yTop], [xe, yTop]];
+        lay.badges[st.node] = [xs - 26, yTop - 26];
+        (shunts.get(st.node) || []).forEach((c, j) => {
+          const cx = xs + j * SLOT, cy = (yTop + yBot) / 2;
+          const sym = place(c, cx, cy, c.nodes[0] === st.node ? 90 : 270);
+          const tp = termPoints(sym);
+          const top = c.nodes[0] === st.node ? 0 : 1, bot = 1 - top;
+          lay.leads.push({ comp: c, term: top, node: st.node, pts: [[cx, yTop], tp[top]] });
+          lay.leads.push({ comp: c, term: bot, node: 0, pts: [[cx, yBot], tp[bot]] });
+          bottomTaps.push(cx);
+        });
+        x = xe + GAP;
+      });
+      path.forEach((st, i) => {
+        if (!st.via) return;
+        const left = path[i - 1].node, c = st.via;
+        const ra = railOf.get(left), rb = railOf.get(st.node);
+        const cx = (ra.xe + rb.xs) / 2;
+        const sym = place(c, cx, yTop, c.nodes[0] === left ? 0 : 180);
+        const tp = termPoints(sym);
+        const t0node = c.nodes[0], t1node = c.nodes[1];
+        const leftTerm = c.nodes[0] === left ? 0 : 1;
+        const rightTerm = 1 - leftTerm;
+        lay.leads.push({ comp: c, term: leftTerm, node: left, pts: [[ra.xe, yTop], tp[leftTerm]] });
+        lay.leads.push({ comp: c, term: rightTerm, node: st.node, pts: [[rb.xs, yTop], tp[rightTerm]] });
+        void t0node; void t1node;
+      });
+      x += 20;
+    }
+    const minX = Math.min(...bottomTaps, 70), maxX = Math.max(...bottomTaps, 70);
+    lay.rails[0] = minX === maxX ? [[minX, yBot]] : [[minX, yBot], [maxX, yBot]];
+    lay.ground = { x: (minX + maxX) / 2, y: yBot, angle: 0 };
+    return lay;
+  }
+
+  function layoutForce(comps) {
+    const nodes = [...new Set(comps.flatMap((c) => c.nodes))].sort((a, b) => a - b);
+    const n = nodes.length;
+    const pos = new Map(nodes.map((id, i) => [id, [300 + 220 * Math.cos((2 * Math.PI * i) / n), 220 + 150 * Math.sin((2 * Math.PI * i) / n)]]));
+    const k = 190;
+    for (let it = 0; it < 400; it++) {
+      const f = new Map(nodes.map((id) => [id, [0, 0]]));
+      for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+        const a = pos.get(nodes[i]), b = pos.get(nodes[j]);
+        let dx = a[0] - b[0], dy = a[1] - b[1];
+        const d = Math.max(1, Math.hypot(dx, dy));
+        const rep = (k * k) / d;
+        dx /= d; dy /= d;
+        f.get(nodes[i])[0] += dx * rep; f.get(nodes[i])[1] += dy * rep;
+        f.get(nodes[j])[0] -= dx * rep; f.get(nodes[j])[1] -= dy * rep;
+      }
+      for (const c of comps) {
+        const a = pos.get(c.nodes[0]), b = pos.get(c.nodes[1]);
+        let dx = a[0] - b[0], dy = a[1] - b[1];
+        const d = Math.max(1, Math.hypot(dx, dy));
+        const att = (d * d) / k;
+        dx /= d; dy /= d;
+        f.get(c.nodes[0])[0] -= dx * att; f.get(c.nodes[0])[1] -= dy * att;
+        f.get(c.nodes[1])[0] += dx * att; f.get(c.nodes[1])[1] += dy * att;
+      }
+      const temp = 40 * (1 - it / 400) + 1;
+      for (const id of nodes) {
+        const p = pos.get(id), v = f.get(id);
+        const d = Math.max(1, Math.hypot(v[0], v[1]));
+        p[0] += (v[0] / d) * Math.min(d, temp);
+        p[1] += (v[1] / d) * Math.min(d, temp);
+      }
+    }
+    let minEdge = Infinity;
+    for (const c of comps) {
+      const a = pos.get(c.nodes[0]), b = pos.get(c.nodes[1]);
+      minEdge = Math.min(minEdge, Math.hypot(a[0] - b[0], a[1] - b[1]));
+    }
+    const scale = Math.max(1, 150 / Math.max(minEdge, 1));
+    const lay = { kind: 'force', rails: {}, leads: [], symbols: [], ground: null, badges: {} };
+    for (const id of nodes) {
+      const p = pos.get(id);
+      p[0] *= scale; p[1] *= scale;
+      lay.rails[id] = [p];
+      if (id !== 0) lay.badges[id] = [p[0], p[1] - 26];
+    }
+    for (const c of comps) {
+      const a = pos.get(c.nodes[0]), b = pos.get(c.nodes[1]);
+      const ang = Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI;
+      const sym = { comp: c, x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, angle: ang, anchor: 'middle', dyBase: -14 };
+      sym.lx = sym.x; sym.ly = sym.y - 40;
+      lay.symbols.push(sym);
+      const tp = termPoints(sym);
+      lay.leads.push({ comp: c, term: 0, node: c.nodes[0], pts: [a.slice(), tp[0]] });
+      lay.leads.push({ comp: c, term: 1, node: c.nodes[1], pts: [b.slice(), tp[1]] });
+    }
+    const g = pos.get(0);
+    lay.ground = g ? { x: g[0], y: g[1], angle: 0 } : null;
+    return lay;
+  }
+
+  function makeLayout(comps) { return layoutLoop(comps) || layoutLadder(comps) || layoutForce(comps); }
+
+  /* ---------- scene ---------- */
+  const svg = $('#stage');
+  let scene = null;
+  let flowSpeed = 1;
+  let electronFlow = false;
+
+  function rampColor(t) {
+    t = Math.max(0, Math.min(1, t));
+    const stops = [[47, 107, 255], [162, 75, 255], [255, 79, 106]];
+    const seg = t * 2, i = Math.min(1, Math.floor(seg)), f = seg - i;
+    const a = stops[i], b = stops[i + 1];
+    return 'rgb(' + a.map((v, k) => Math.round(v + (b[k] - v) * f)).join(',') + ')';
+  }
+
+  function drawSymbol(g, c) {
+    const H = HALF;
+    const add = (tag, attrs, cls) => el(tag, Object.assign({ class: cls || 'sy' }, attrs), g);
+    const refs = {};
+    refs.halo = add('circle', { r: 34, cx: 0, cy: 0, fill: 'rgba(255,212,94,0.0)' }, 'halo');
+    if (c.type === 'resistor') {
+      const pts = [[-H, 0], [-30, 0]];
+      for (let i = 1; i <= 5; i++) pts.push([-30 + i * 10, i % 2 ? -11 : 11]);
+      pts.push([30, 0], [H, 0]);
+      refs.body = add('polyline', { points: pts.map((p) => p.join(',')).join(' ') });
+    } else if (c.type === 'battery') {
+      add('line', { x1: -H, y1: 0, x2: -15, y2: 0 });
+      add('line', { x1: 15, y1: 0, x2: H, y2: 0 });
+      add('line', { x1: -15, y1: -22, x2: -15, y2: 22 });
+      add('line', { x1: -5, y1: -12, x2: -5, y2: 12 });
+      add('line', { x1: 5, y1: -22, x2: 5, y2: 22 });
+      add('line', { x1: 15, y1: -12, x2: 15, y2: 12 });
+      const p = el('text', { x: -29, y: -10, class: 'lbl-val', 'text-anchor': 'middle' }, g); p.textContent = '+';
+      const q = el('text', { x: 29, y: -10, class: 'lbl-val', 'text-anchor': 'middle' }, g); q.textContent = '\u2212';
+    } else if (c.type === 'capacitor') {
+      refs.fill = add('rect', { x: -5, y: -12, width: 10, height: 24, fill: '#ffd45e', opacity: 0 }, 'halo');
+      add('line', { x1: -H, y1: 0, x2: -5, y2: 0 });
+      add('line', { x1: 5, y1: 0, x2: H, y2: 0 });
+      add('line', { x1: -5, y1: -16, x2: -5, y2: 16 });
+      add('line', { x1: 5, y1: -16, x2: 5, y2: 16 });
+    } else if (c.type === 'inductor') {
+      add('line', { x1: -H, y1: 0, x2: -28, y2: 0 });
+      add('path', { d: 'M -28 0 a7 7 0 0 1 14 0 a7 7 0 0 1 14 0 a7 7 0 0 1 14 0 a7 7 0 0 1 14 0' });
+      add('line', { x1: 28, y1: 0, x2: H, y2: 0 });
+    } else {
+      refs.glow = add('circle', { cx: 0, cy: 0, r: 30, fill: 'url(#ledGlow)', opacity: 0 }, 'halo');
+      add('line', { x1: -H, y1: 0, x2: -12, y2: 0 });
+      add('line', { x1: 12, y1: 0, x2: H, y2: 0 });
+      refs.body = add('path', { d: 'M -12 -15 L -12 15 L 12 0 Z' });
+      add('line', { x1: 12, y1: -15, x2: 12, y2: 15 });
+      if (c.type === 'led') {
+        add('path', { d: 'M -2 -20 L 8 -31 M 3 -31 L 8 -31 L 8 -26', class: 'sy thin' });
+        add('path', { d: 'M 8 -17 L 18 -28 M 13 -28 L 18 -28 L 18 -23', class: 'sy thin' });
+      }
+    }
+    return refs;
+  }
+
+  function drawGround(parent, gnd) {
+    const g = el('g', { transform: 'translate(' + gnd.x + ' ' + gnd.y + ') rotate(' + gnd.angle + ')' }, parent);
+    el('line', { x1: 0, y1: 0, x2: 0, y2: 18, class: 'sy' }, g);
+    el('line', { x1: -22, y1: 18, x2: 22, y2: 18, class: 'sy' }, g);
+    el('line', { x1: -14, y1: 26, x2: 14, y2: 26, class: 'sy' }, g);
+    el('line', { x1: -6, y1: 34, x2: 6, y2: 34, class: 'sy' }, g);
+    const t = el('text', { x: 0, y: 52, class: 'lbl-val', 'text-anchor': 'middle', transform: 'rotate(' + (-gnd.angle) + ' 0 52)' }, g);
+    t.textContent = '0 V';
+  }
+
+  function buildScene(comps) {
+    const lay = makeLayout(comps);
+    svg.textContent = '';
+    const defs = el('defs', {}, svg);
+    const rg = el('radialGradient', { id: 'ledGlow' }, defs);
+    el('stop', { offset: '0%', 'stop-color': '#ff6a6a', 'stop-opacity': '0.95' }, rg);
+    el('stop', { offset: '55%', 'stop-color': '#ff3b3b', 'stop-opacity': '0.35' }, rg);
+    el('stop', { offset: '100%', 'stop-color': '#ff3b3b', 'stop-opacity': '0' }, rg);
+    const blur = el('filter', { id: 'blur', x: '-20%', y: '-20%', width: '140%', height: '140%' }, defs);
+    el('feGaussianBlur', { stdDeviation: '5' }, blur);
+
+    const gGrid = el('g', {}, svg), gGlow = el('g', { filter: 'url(#blur)' }, svg), gWire = el('g', {}, svg),
+      gFlow = el('g', {}, svg), gSym = el('g', {}, svg), gTxt = el('g', {}, svg);
+
+    const pts = [];
+    lay.symbols.forEach((s) => pts.push([s.x - 60, s.y - 60], [s.x + 60, s.y + 60], [s.lx || s.x, s.ly || s.y]));
+    lay.leads.forEach((l) => l.pts.forEach((p) => pts.push(p)));
+    Object.values(lay.rails).forEach((r) => r.forEach((p) => pts.push(p)));
+    if (lay.ground) pts.push([lay.ground.x - 40, lay.ground.y - 50], [lay.ground.x + 40, lay.ground.y + 70]);
+    Object.values(lay.badges).forEach((p) => pts.push([p[0] - 40, p[1] - 14], [p[0] + 40, p[1] + 14]));
+    const minX = Math.min(...pts.map((p) => p[0])) - 50, maxX = Math.max(...pts.map((p) => p[0])) + 50;
+    const minY = Math.min(...pts.map((p) => p[1])) - 40, maxY = Math.max(...pts.map((p) => p[1])) + 40;
+    let vw = maxX - minX, vh = maxY - minY;
+    const aspect = svg.clientWidth && svg.clientHeight ? svg.clientWidth / svg.clientHeight : 1.6;
+    let vx = minX, vy = minY;
+    if (vw / vh < aspect) { const nw = vh * aspect; vx -= (nw - vw) / 2; vw = nw; } else { const nh = vw / aspect; vy -= (nh - vh) / 2; vh = nh; }
+    svg.setAttribute('viewBox', [vx, vy, vw, vh].map((v) => v.toFixed(1)).join(' '));
+    for (let gx = Math.ceil(vx / 40) * 40; gx < vx + vw; gx += 40) el('line', { x1: gx, y1: vy, x2: gx, y2: vy + vh, class: 'grid-line' }, gGrid);
+    for (let gy = Math.ceil(vy / 40) * 40; gy < vy + vh; gy += 40) el('line', { x1: vx, y1: gy, x2: vx + vw, y2: gy, class: 'grid-line' }, gGrid);
+
+    const sc = { lay, wires: [], flows: [], parts: new Map(), badges: new Map(), taps: new Map() };
+
+    const wire = (ptsList, node) => {
+      const d = pathD(ptsList);
+      const glow = el('path', { d, class: 'wire-glow' }, gGlow);
+      const w = el('path', { d, class: 'wire' }, gWire);
+      sc.wires.push({ w, glow, node });
+    };
+    for (const [node, r] of Object.entries(lay.rails)) if (r.length > 1) wire(r, Number(node));
+    for (const l of lay.leads) wire(l.pts, l.node);
+
+    const flow = (ptsList, info) => {
+      if (ptsList.length < 2 || polyLen(ptsList) < 1) return;
+      const path = el('path', { d: pathD(ptsList), class: 'flow' }, gFlow);
+      sc.flows.push(Object.assign({ path, off: 0, sign: 0, speed: 0 }, info));
+    };
+    lay.leads.forEach((l) => flow(l.pts, { kind: 'lead', comp: l.comp, term: l.term }));
+
+    const byNode = new Map();
+    lay.leads.forEach((l) => {
+      const rail = lay.rails[l.node];
+      if (!rail || rail.length < 2) return;
+      const s = nearestOnPoly(rail, l.pts[0]).s;
+      if (!byNode.has(l.node)) byNode.set(l.node, []);
+      byNode.get(l.node).push({ s, comp: l.comp, term: l.term });
+    });
+    for (const [node, taps] of byNode) {
+      taps.sort((a, b) => a.s - b.s);
+      const rail = lay.rails[node];
+      sc.taps.set(node, taps);
+      for (let i = 0; i < taps.length - 1; i++) {
+        if (taps[i + 1].s - taps[i].s < 1) continue;
+        flow(subPoly(rail, taps[i].s, taps[i + 1].s), { kind: 'rail', node, after: i });
+      }
+    }
+
+    for (const s of lay.symbols) {
+      const c = s.comp;
+      const g = el('g', { class: 'part', transform: 'translate(' + s.x.toFixed(1) + ' ' + s.y.toFixed(1) + ') rotate(' + s.angle.toFixed(1) + ')' }, gSym);
+      const tt = el('title', {}, g); tt.textContent = c.name;
+      const refs = drawSymbol(g, c);
+      const name = el('text', { x: s.lx, y: s.ly + s.dyBase, class: 'lbl-name', 'text-anchor': s.anchor }, gTxt);
+      name.textContent = c.name;
+      const val = el('text', { x: s.lx, y: s.ly + s.dyBase + 15, class: 'lbl-val', 'text-anchor': s.anchor }, gTxt);
+      sc.parts.set(c.name, Object.assign(refs, { g, val, comp: c, title: tt }));
+    }
+    if (lay.ground) drawGround(gSym, lay.ground);
+    for (const [node, p] of Object.entries(lay.badges)) {
+      if (Number(node) === 0) continue;
+      const g = el('g', { transform: 'translate(' + p[0].toFixed(1) + ' ' + p[1].toFixed(1) + ')' }, gTxt);
+      const bg = el('rect', { x: -34, y: -11, width: 68, height: 22, rx: 11, class: 'badge-bg' }, g);
+      const tx = el('text', { class: 'badge-tx' }, g);
+      sc.badges.set(Number(node), { bg, tx });
+    }
+    scene = sc;
+  }
+
+  function updateScene(sol, comps) {
+    if (!scene) return;
+    const vals = [...sol.V.values()];
+    const vlo = Math.min(0, ...vals), vhi = Math.max(1e-6, ...vals);
+    const colorOf = (v) => rampColor((v - vlo) / Math.max(vhi - vlo, 1e-9));
+    $('#vmaxLbl').textContent = fmt(vhi, 'V');
+    for (const w of scene.wires) {
+      const col = colorOf(sol.V.get(w.node) || 0);
+      w.w.setAttribute('stroke', col);
+      w.glow.setAttribute('stroke', col);
+    }
+    for (const [node, b] of scene.badges) {
+      const v = sol.V.get(node);
+      b.tx.textContent = fmt(v, 'V');
+      b.bg.setAttribute('stroke', colorOf(v || 0));
+    }
+    const injections = new Map();
+    for (const [node, taps] of scene.taps) {
+      let run = 0;
+      injections.set(node, taps.map((t) => {
+        const I = sol.I.get(t.comp.name) || 0;
+        run += t.term === 0 ? -I : I;
+        return run;
+      }));
+    }
+    const dirK = electronFlow ? -1 : 1;
+    for (const f of scene.flows) {
+      let cur = 0;
+      if (f.kind === 'lead') {
+        const I = sol.I.get(f.comp.name) || 0;
+        cur = f.term === 0 ? I : -I;
+      } else {
+        cur = injections.get(f.node)[f.after];
+      }
+      const a = Math.abs(cur);
+      if (a < 1e-9) { f.path.style.display = 'none'; f.sign = 0; continue; }
+      f.path.style.display = '';
+      const lg = Math.log10(a / 1e-5);
+      f.sign = Math.sign(cur) * dirK;
+      f.speed = Math.max(18, Math.min(190, 30 + 38 * lg));
+      const size = Math.max(3.2, Math.min(7.5, 3.6 + 0.9 * lg));
+      f.path.setAttribute('stroke-width', size.toFixed(1));
+      f.path.setAttribute('stroke-dasharray', '0.1 ' + (24 - Math.min(8, Math.max(0, lg * 2))).toFixed(1));
+      f.path.setAttribute('opacity', Math.max(0.55, Math.min(1, 0.55 + 0.15 * lg)).toFixed(2));
+    }
+    for (const c of comps) {
+      const p = scene.parts.get(c.name);
+      if (!p) continue;
+      const I = sol.I.get(c.name) || 0, dv = sol.dv.get(c.name) || 0, P = sol.P.get(c.name) || 0;
+      let valText = '';
+      if (c.type === 'resistor') valText = fmt(c.value, '\u03a9');
+      else if (c.type === 'battery') valText = fmt(c.value, 'V');
+      else if (c.type === 'capacitor') valText = fmt(c.value, 'F');
+      else if (c.type === 'inductor') valText = fmt(c.value, 'H');
+      else valText = c.type === 'led' ? 'LED ' + fmt(I, 'A') : fmt(dv, 'V');
+      p.val.textContent = valText;
+      p.title.textContent = c.name + ': ' + fmt(dv, 'V') + ', ' + fmt(I, 'A') + ', ' + fmt(Math.abs(P), 'W');
+      p.g.classList.remove('burn');
+      if (c.type === 'resistor') {
+        const heat = Math.min(1, Math.abs(P) / 0.25);
+        p.body.style.stroke = heat > 0.04 ? 'rgb(255,' + Math.round(223 - 140 * heat) + ',' + Math.round(250 - 200 * heat) + ')' : '';
+        p.halo.setAttribute('fill', 'rgba(255,110,40,' + (heat * 0.45).toFixed(2) + ')');
+        if (Math.abs(P) > 0.25) p.g.classList.add('burn');
+      } else if (c.type === 'battery') {
+        p.halo.setAttribute('fill', 'rgba(255,212,94,' + Math.min(0.14, Math.abs(I) * 12).toFixed(2) + ')');
+      } else if (c.type === 'capacitor') {
+        p.fill.setAttribute('opacity', Math.min(0.9, Math.abs(dv) / 12).toFixed(2));
+      } else if (c.type === 'led') {
+        p.glow.setAttribute('opacity', Math.min(1, Math.max(0, I) / 0.015).toFixed(2));
+        if (I > 0.03) p.g.classList.add('burn');
+      } else if (c.type === 'diode') {
+        p.halo.setAttribute('fill', 'rgba(255,212,94,' + Math.min(0.3, Math.max(0, I) * 15).toFixed(2) + ')');
+      }
+    }
+  }
+
+  /* ---------- page ---------- */
+  const DEMO = {
+    ok: true, errors: [], warnings: ['Demo circuit: run the pipeline to see your own sketch.'],
+    components: [
+      { name: 'V1', type: 'battery', nodes: [2, 0], value: 9 },
+      { name: 'R1', type: 'resistor', nodes: [2, 1], value: 1000 },
+      { name: 'R2', type: 'resistor', nodes: [1, 0], value: 2000 }
+    ],
+    solution: null,
+    explanation: 'V1 pushes current through R1 and R2 in series. R1 and R2 split the 9 V between them in proportion to their resistance, so the middle node sits at 6 V.',
+    source: 'rule_based', attempts: 0, ngspice: { available: false }
+  };
+
+  let last = performance.now();
+  const state = { comps: [], sol: null };
+
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    if (scene) for (const f of scene.flows) {
+      if (!f.sign) continue;
+      f.off -= f.sign * f.speed * flowSpeed * dt;
+      f.path.setAttribute('stroke-dashoffset', f.off.toFixed(1));
+    }
+    requestAnimationFrame(frame);
+  }
+
+  function toMap(obj, numericKeys) {
+    return new Map(Object.entries(obj || {}).map(([k, v]) => [numericKeys ? Number(k) : k, v]));
+  }
+
+  function solutionFrom(data, comps) {
+    if (data.solution) {
+      const s = data.solution;
+      return { ok: true, V: toMap(s.V, true), I: toMap(s.I), P: toMap(s.P), dv: toMap(s.dv), warnings: [] };
+    }
+    const js = solve(comps);
+    if (js.ok) return js;
+    const V = new Map([[0, 0]]);
+    comps.forEach((c) => c.nodes.forEach((n) => V.set(n, 0)));
+    const zero = new Map(comps.map((c) => [c.name, 0]));
+    return { ok: false, V, I: zero, P: zero, dv: zero, warnings: [] };
+  }
+
+  function el2(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+
+  function nodeLabel(node) { return node >= 1000 ? 'n' + (node - 999) : String(node); }
+
+  function renderRows(sol, comps) {
+    const tb = $('#rows');
+    tb.textContent = '';
+    for (const c of comps) {
+      const I = sol.I.get(c.name) || 0, dv = sol.dv.get(c.name) || 0, P = sol.P.get(c.name) || 0;
+      const tr = document.createElement('tr');
+      if (c.type === 'resistor' && Math.abs(P) > 0.25) tr.className = 'hot';
+      if (c.type === 'led' && I > 0.03) tr.className = 'hot';
+      const supplied = c.type === 'battery' && P < 0;
+      const cells = !sol.ok ? [[c.name, 'mono'], ['-', 'mono r'], ['-', 'mono r'], ['-', 'mono r']] : [
+        [c.name, 'mono'],
+        [fmt(dv, 'V'), 'mono r'],
+        [fmt(c.type === 'battery' ? -I : I, 'A'), 'mono r'],
+        [(supplied ? '+' : '') + fmt(Math.abs(P), 'W'), 'mono r']
+      ];
+      for (const [text, cls] of cells) tr.appendChild(el2('td', cls, text));
+      tb.appendChild(tr);
+    }
+    const chips = $('#nodeChips');
+    chips.textContent = '';
+    if (!sol.ok) return;
+    const vals = [...sol.V.values()];
+    const vlo = Math.min(0, ...vals), vhi = Math.max(1e-6, ...vals);
+    for (const [node, v] of [...sol.V.entries()].sort((a, b) => a[0] - b[0])) {
+      const chip = el2('span', 'node-chip');
+      const dot = document.createElement('i');
+      dot.style.background = rampColor((v - vlo) / Math.max(vhi - vlo, 1e-9));
+      chip.appendChild(dot);
+      chip.appendChild(document.createTextNode('node ' + nodeLabel(node) + ' ' + fmt(v, 'V')));
+      chips.appendChild(chip);
+    }
+  }
+
+  function renderExplanation(data) {
+    $('#exText').textContent = data.explanation || '';
+    const notes = $('#exNotes');
+    notes.textContent = '';
+    for (const w of data.warnings || []) notes.appendChild(el2('li', '', w));
+    notes.hidden = !notes.children.length;
+
+    const badges = $('#exBadges');
+    badges.textContent = '';
+    if (data.source === 'llm') badges.appendChild(el2('span', 'badge ok', 'Explained by the local language model'));
+    else if (data.source === 'rule_based') badges.appendChild(el2('span', 'badge', 'Explained by the rule-based writer'));
+    const sp = data.ngspice || {};
+    if (sp.available && sp.ok && sp.match === true) badges.appendChild(el2('span', 'badge ok', 'ngspice agrees within 1%'));
+    else if (sp.available && sp.ok && sp.match === false) badges.appendChild(el2('span', 'badge bad', 'ngspice gives different voltages'));
+    else if (sp.available && !sp.ok) badges.appendChild(el2('span', 'badge bad', 'ngspice could not run this netlist'));
+    else if (data.solution) badges.appendChild(el2('span', 'badge', 'Solved with the built-in solver (ngspice not available)'));
+    badges.hidden = !badges.children.length;
+  }
+
+  function renderBanner(data) {
+    const b = $('#banner');
+    b.textContent = '';
+    if (data.ok || !(data.errors || []).length) { b.hidden = true; return; }
+    const head = el2('b', '', 'This circuit cannot be solved');
+    const list = document.createElement('ul');
+    for (const e of data.errors) list.appendChild(el2('li', '', e));
+    b.appendChild(head);
+    b.appendChild(list);
+    b.hidden = false;
+  }
+
+  function show(data) {
+    const comps = finishComps(data.components.map((c) => Object.assign({}, c, { value: c.value == null ? undefined : c.value })));
+    comps.forEach((c, i) => { c.name = data.components[i].name || c.name; });
+    state.comps = comps;
+    state.sol = solutionFrom(data, comps);
+    renderBanner(data);
+    renderExplanation(data);
+    buildScene(comps);
+    updateScene(state.sol, comps);
+    renderRows(state.sol, comps);
+  }
+
+  $('#flowDir').addEventListener('click', (e) => {
+    electronFlow = !electronFlow;
+    e.currentTarget.setAttribute('aria-pressed', electronFlow);
+    e.currentTarget.textContent = electronFlow ? 'Electron flow' : 'Conventional current';
+    if (state.sol) updateScene(state.sol, state.comps);
+  });
+  window.addEventListener('resize', () => { if (state.comps.length) { buildScene(state.comps); updateScene(state.sol, state.comps); } });
+
+  if (REDUCED) flowSpeed = 0.4;
+  window.__viewer = { show, state, solve };
+  show(INJECTED || DEMO);
+  requestAnimationFrame(frame);
+})();
+</script>
