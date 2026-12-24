@@ -25,6 +25,7 @@ CROP_MARGIN = 6
 BORDER_MARGIN = 10       # ignore detections touching the image border
 MERGE_GAP = 10           # boxes closer than this are the same symbol
 BOX_PAD = 10             # grow each final box so the stroke ends are inside
+GROW_GAP = 30
 MIN_SYMBOL_SIDE = 60     # a symbol's longest side must be at least this; kills corners
 
 # cnn.py config variables :
@@ -37,3 +38,49 @@ EPOCHS = 15
 LR = 1e-3
 SEED = 42
 TOPK = 3
+
+# graph.py :
+SKELETON_MIN_PIXELS = 25     # wire pieces smaller than this are noise
+ATTACH_DIST = 10             # px: a wire this close to a symbol box is attached to it
+ENDPOINT_DIR_RADIUS = 15     # px of skeleton used to estimate a loose end's direction
+GAP_DMAX = 50                # d_max in eq. (4): loose ends further apart are never joined
+GAP_BETA = 30.0              # beta in eq. (4): px of cost per radian of misalignment
+
+
+# optimize.py :
+BEAM_WIDTH = 50              # partial answers kept per step; exact when 3**n_symbols <= BEAM_WIDTH
+TOP_K_CIRCUITS = 3           # circuits shown to the user
+LAMBDA = 1.0                 # lambda in eq. (5)
+PENALTY_WEIGHTS = {          # cost of one violation, in log-probability units
+    "no_ground": 6.0,
+    "no_source": 6.0,
+    "shorted_source": 8.0,
+    "floating_net": 3.0,
+    "bad_terminal_count": 4.0,
+    "diode_no_resistor": 2.0,
+}
+TEMPERATURE = 1.650000000000001            # fitted on val (see below)
+PROB_FLOOR = 1e-4            # avoids log(0)
+
+
+# llm.py :
+LLM_MODEL = "qwen3:4b"
+LLM_TEMPERATURE = 0.0
+LLM_SEED = 42
+LLM_MAX_RETRIES = 2
+LLM_TIMEOUT = 300
+VALUE_TOL = 1e-9
+LED_MODEL = ".model LED D(IS=1e-18 N=1.8 RS=5)"
+DIODE_MODEL = ".model DMOD D(IS=1e-14 N=1.0)"
+
+# sim.py :
+NGSPICE_PATH = r"C:\Spice64\bin\ngspice_con.exe"
+NGSPICE_TIMEOUT = 20
+VOLTAGE_TOL = 0.01
+VOLTAGE_ABS_TOL = 1e-6
+DIODE_IS = 1e-14
+DIODE_N = 1.0
+LED_IS = 1e-18
+LED_N = 1.8
+LED_RS = 5.0
+GMIN = 1e-12

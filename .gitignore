@@ -13,3 +13,5 @@ results/*
 !results/.gitkeep
 scratch.py
 *.png
+*.zip
+kaggle_code/
