@@ -11,3 +11,7 @@ results/*
 !data/sketches/.gitkeep
 !models/.gitkeep
 !results/.gitkeep
+scratch.py
+*.png
+*.zip
+kaggle_code/

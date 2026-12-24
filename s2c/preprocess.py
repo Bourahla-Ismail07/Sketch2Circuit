@@ -6,7 +6,7 @@ import numpy as np
 
 from config import (BLUR_KSIZE, CROP_MARGIN, CROP_SIZE, DENSITY_THR, DENSITY_WIN,
                     MAX_SIDE, MIN_SYMBOL_AREA, SKEW_MAX_DEG, SYMBOL_PAD,
-                    THRESH_C, THRESH_WINDOW)
+                    BORDER_MARGIN, MIN_SYMBOL_SIDE, BOX_PAD, MERGE_GAP, GROW_GAP)
 
 
 @dataclass
@@ -68,26 +68,74 @@ def deskew(img, angle):
 
 
 def binarize(gray):
-    binary = cv2.adaptiveThreshold(gray, 255, cv2.ADAPTIVE_THRESH_MEAN_C,
-                                   cv2.THRESH_BINARY_INV, THRESH_WINDOW, THRESH_C)
-    # CAUTION: a 3x3 opening can erase 2 px wires; check the debug image
-    return cv2.morphologyEx(binary, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    bg = cv2.GaussianBlur(gray, (0, 0), 25)          # estimate of paper + lighting
+    norm = cv2.divide(gray, bg, scale=255)           # lighting removed: paper ~255, ink darker
+    _, binary = cv2.threshold(norm, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
+    return binary
+
+
+def merge_boxes(boxes, gap=MERGE_GAP):
+    """boxes: list of (x, y, w, h). Union every pair that touches or overlaps."""
+    bs = [[x, y, x + w, y + h] for x, y, w, h in boxes]
+    out = []
+    while bs:
+        a = bs.pop()
+        i = 0
+        while i < len(bs):
+            b = bs[i]
+            touching = not (a[2] + gap < b[0] or b[2] + gap < a[0] or
+                            a[3] + gap < b[1] or b[3] + gap < a[1])
+            if touching:
+                bs.pop(i)
+                a = [min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3])]
+                i = 0                    # a grew, so recheck against the rest
+            else:
+                i += 1
+        out.append(tuple(a))
+    return [(x0, y0, x1 - x0, y1 - y0) for x0, y0, x1, y1 in out]
+
+
+def absorb_small_boxes(boxes, gap=GROW_GAP):
+    """Small boxes within `gap` px of a symbol box are parts of it (e.g. a thin battery plate); the rest are dropped."""
+    big = [b for b in boxes if max(b[2], b[3]) >= MIN_SYMBOL_SIDE]
+    small = [b for b in boxes if max(b[2], b[3]) < MIN_SYMBOL_SIDE]
+
+    for sx, sy, sw, sh in small:
+        for i, (bx, by, bw, bh) in enumerate(big):
+            touching = not (bx + bw + gap < sx or sx + sw + gap < bx or
+                            by + bh + gap < sy or sy + sh + gap < by)
+            if touching:
+                x0, y0 = min(bx, sx), min(by, sy)
+                x1, y1 = max(bx + bw, sx + sw), max(by + bh, sy + sh)
+                big[i] = (x0, y0, x1 - x0, y1 - y0)
+                break
+
+    return merge_boxes(big, gap=0)
 
 
 def find_symbols(binary):
+    H, W = binary.shape
     density = cv2.boxFilter((binary > 0).astype(np.float32), -1, (DENSITY_WIN, DENSITY_WIN))
     mask = ((density > DENSITY_THR) * 255).astype(np.uint8)
     mask = cv2.dilate(mask, np.ones((SYMBOL_PAD, SYMBOL_PAD), np.uint8))
     n, _, stats, _ = cv2.connectedComponentsWithStats(mask)
 
-    comps = []
+    boxes = []
     for i in range(1, n):
         if stats[i, cv2.CC_STAT_AREA] < MIN_SYMBOL_AREA:
             continue
         x, y, w, h = (int(v) for v in stats[i, :4])
-        comps.append({"bbox": (x, y, w, h)})
+        if x < BORDER_MARGIN or y < BORDER_MARGIN or x + w > W - BORDER_MARGIN or y + h > H - BORDER_MARGIN:
+            continue
+        boxes.append((x, y, w, h))
 
-    comps.sort(key=lambda c: (c["bbox"][0], c["bbox"][1]))   # left-to-right, then top-to-bottom
+    comps = []
+    for x, y, w, h in absorb_small_boxes(merge_boxes(boxes)):
+        x0, y0 = max(0, x - BOX_PAD), max(0, y - BOX_PAD)
+        x1, y1 = min(W, x + w + BOX_PAD), min(H, y + h + BOX_PAD)
+        comps.append({"bbox": (x0, y0, x1 - x0, y1 - y0)})
+
+    comps.sort(key=lambda c: (c["bbox"][0], c["bbox"][1]))
     for idx, c in enumerate(comps):
         c["id"] = idx
     return comps
