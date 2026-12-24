@@ -29,7 +29,7 @@ def random_crop():
     return np.random.randint(0, 256, (224, 224), dtype=np.uint8)
 
 
-@pytest.mark.parametrize("kind", ["resnet18", "scratch"])
+@pytest.mark.parametrize("kind", ["resnet18", "resnet18_ft", "scratch"])
 def test_build_model_output_shape(kind):
 
     model, optimizer = build_model(kind)
@@ -237,3 +237,14 @@ def test_dataset_classes():
     train_ds = datasets.ImageFolder(train_path)
 
     assert train_ds.classes == CLASSES
+
+
+def test_resnet18_ft_trainable_parameters():
+
+    model, optimizer = build_model("resnet18_ft")
+
+    trainable = [name for name, param in model.named_parameters() if param.requires_grad]
+
+    assert all(n.startswith(("layer4.", "fc.")) for n in trainable)
+    assert any(n.startswith("layer4.") for n in trainable)
+    assert len(optimizer.param_groups) == 2

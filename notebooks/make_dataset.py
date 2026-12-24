@@ -24,7 +24,6 @@ CLASS_MAP = {
     "resistor": "resistor",
     "capacitor.unpolarized": "capacitor",
     "voltage.battery": "battery",
-    "voltage.dc": "battery",
     "gnd": "ground",
     "diode": "diode",
     "diode.light_emitting": "led",
@@ -73,8 +72,8 @@ def split_drafters(ids):
 def main():
     folders = {}
     MANUAL_SPLIT = {2: "train", 4: "train", 5: "train", 7: "train",
-                1: "val",   6: "val",
-                3: "test",  8: "test"}
+                    1: "val",   8: "val",
+                    3: "test", 6: "test"}
       
     for p in RAW.glob("drafter_*"):
         m = re.fullmatch(r"drafter_(-?\d+)", p.name)

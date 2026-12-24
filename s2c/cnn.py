@@ -171,7 +171,7 @@ def build_model(kind, lr=LR):
 
         return model
 
-    if kind == "resnet18":
+    if kind in ("resnet18", "resnet18_ft"):
 
         weights = models.ResNet18_Weights.DEFAULT
         model = models.resnet18(weights=weights)
@@ -180,26 +180,37 @@ def build_model(kind, lr=LR):
         for parameter in model.parameters():
             parameter.requires_grad = False
 
-        # Replace final layer
+        # Replace final layer (new layers are trainable by default)
         model.fc = torch.nn.Linear(512, len(CLASSES))
+
+        # Fine-tuning variant: also train the last residual stage
+        if kind == "resnet18_ft":
+            for parameter in model.layer4.parameters():
+                parameter.requires_grad = True
 
     elif kind == "scratch":
         model = create_cnn()
     else:
         raise ValueError("Invalid kind value.")
 
-    # optimizer over the trainable parameters only (resnet18: just fc)
-    params = [p for p in model.parameters() if p.requires_grad]
-    optimizer = torch.optim.Adam(params, lr=lr)
+    # optimizer over the trainable parameters only
+    if kind == "resnet18_ft":
+        # gentle learning rate on pretrained layer4, normal one on the new fc layer
+        optimizer = torch.optim.Adam([
+            {"params": list(model.layer4.parameters()), "lr": lr * 0.1},
+            {"params": list(model.fc.parameters()), "lr": lr},
+        ])
+    else:
+        params = [p for p in model.parameters() if p.requires_grad]  # resnet18: just fc
+        optimizer = torch.optim.Adam(params, lr=lr)
 
     return model, optimizer
-
 
 def set_train_mode(model, kind):
 
     model.train()
 
-    if kind == "resnet18":
+    if kind in ("resnet18", "resnet18_ft"):
         # frozen backbone: keep BatchNorm statistics fixed
         for module in model.modules():
             if isinstance(module, torch.nn.BatchNorm2d):
