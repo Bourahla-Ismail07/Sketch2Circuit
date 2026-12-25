@@ -53,7 +53,7 @@ Weak spots: LED is often read as diode (top-1 0.42), capacitor 0.57, inductor 0.
 ## Install (Windows PowerShell)
 
 ```powershell
-git clone <your-repo-url>
+git clone https://github.com/Bourahla-Ismail07/Sketch2Circuit
 cd Sketch2Circuit
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
