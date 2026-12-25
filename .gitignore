@@ -15,3 +15,6 @@ scratch.py
 *.png
 *.zip
 kaggle_code/
+# keep images used by the docs
+!assets/**/*.png
+!docs/**/*.png
