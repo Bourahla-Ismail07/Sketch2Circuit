@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/logo.png" alt="Sketch2Circuit" width="720">
+  <img src="assets/S2C_logo.png" alt="Sketch2Circuit" width="720">
 </p>
 
 <p align="center">
